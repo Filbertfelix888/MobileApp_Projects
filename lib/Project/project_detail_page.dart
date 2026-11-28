@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../Activity/activity_feed_screen.dart';
+import '../Activity/activity_feed_service.dart';
 import '../Task/kanban_board.dart';
 import '../environment_config.dart';
 
@@ -20,6 +22,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   String? _error;
   Map<String, dynamic>? _board;
   int _requestId = 0;
+  bool _showActivity = false;
   late final int _viewGeneration;
 
   @override
@@ -38,6 +41,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       _board = null;
       _isLoading = true;
       _error = null;
+      _showActivity = false;
     });
     _fetchBoard();
   }
@@ -214,14 +218,45 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             ),
           ),
         ),
-        Expanded(
-          child: KanbanBoard(
-            key: ValueKey(widget.boardId),
-            boardId: widget.boardId,
-            boardTitle: title,
-            boardDueDate: board['due_date']?.toString(),
-            expectedGeneration: _viewGeneration,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(
+                value: false,
+                icon: Icon(Icons.view_kanban_outlined),
+                label: Text('Papan'),
+              ),
+              ButtonSegment<bool>(
+                value: true,
+                icon: Icon(Icons.history_rounded),
+                label: Text('Aktivitas'),
+              ),
+            ],
+            selected: {_showActivity},
+            onSelectionChanged: (selected) {
+              setState(() => _showActivity = selected.first);
+            },
           ),
+        ),
+        Expanded(
+          child: _showActivity
+              ? ActivityFeedScreen(
+                  key: ValueKey('activity-${widget.boardId}'),
+                  projectId: widget.boardId,
+                  projectName: title,
+                  repository: NetworkActivityFeedRepository(
+                    expectedGeneration: _viewGeneration,
+                  ),
+                  showHeader: false,
+                )
+              : KanbanBoard(
+                  key: ValueKey(widget.boardId),
+                  boardId: widget.boardId,
+                  boardTitle: title,
+                  boardDueDate: board['due_date']?.toString(),
+                  expectedGeneration: _viewGeneration,
+                ),
         ),
       ],
     );
