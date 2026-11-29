@@ -6,8 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:my_mobile_app/Task/task_comment_section.dart';
 import 'package:my_mobile_app/environment_config.dart';
-import 'package:my_mobile_app/services/firebase_config.dart';
-import 'package:my_mobile_app/services/firebase_service.dart';
+import 'package:my_mobile_app/network.dart';
 import 'package:my_mobile_app/session_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,18 +34,84 @@ void main() {
     });
     EnvironmentConfig.resetForTesting();
     SessionManager.resetForTesting();
-    FirebaseConfig.setDatabaseUrlForTesting('');
-    FirebaseService.client = null;
+    Network.client = MockClient((request) async {
+      return http.Response('{"message":"not mocked"}', 404);
+    });
   });
 
   tearDown(() {
-    FirebaseConfig.resetForTesting();
-    FirebaseService.client = null;
+    Network.client = http.Client();
   });
 
   testWidgets(
-    'TaskCommentSection supports adding, replying, right-aligned delete',
+    'TaskCommentSection supports adding, replying, right-aligned delete via API',
     (tester) async {
+      final List<Map<String, dynamic>> serverComments = [];
+      int nextId = 1;
+
+      Network.client = MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/cards/task-123/comments') {
+          return http.Response(
+            jsonEncode({'status': 'Success', 'data': serverComments}),
+            200,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/cards/task-123/comments') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final created = {
+            'id': 'cmt-${nextId++}',
+            'task_id': 'task-123',
+            'author_id': 'user-1',
+            'author_name': 'JK',
+            'author_email': 'jk@example.com',
+            'author_role': 'Mobile Developer',
+            'author_color': 0xFF345BC7,
+            'author_preset': 'initials',
+            'content': body['content'],
+            if (body['parent_id'] != null) 'parent_id': body['parent_id'],
+            if (body['reply_to_author'] != null)
+              'reply_to_author': body['reply_to_author'],
+            'created_at': DateTime.now().toIso8601String(),
+          };
+          serverComments.add(created);
+          return http.Response(
+            jsonEncode({'status': 'Created', 'data': created}),
+            201,
+          );
+        }
+        if (request.method == 'PUT' &&
+            request.url.path.startsWith('/api/v1/comments/')) {
+          final id = request.url.pathSegments.last;
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          for (var i = 0; i < serverComments.length; i++) {
+            if (serverComments[i]['id'] == id) {
+              serverComments[i] = {
+                ...serverComments[i],
+                'content': body['content'],
+                'edited_at': DateTime.now().toIso8601String(),
+              };
+              return http.Response(
+                jsonEncode({'status': 'Success', 'data': serverComments[i]}),
+                200,
+              );
+            }
+          }
+          return http.Response('{"message":"not found"}', 404);
+        }
+        if (request.method == 'DELETE' &&
+            request.url.path.startsWith('/api/v1/comments/')) {
+          final id = request.url.pathSegments.last;
+          serverComments.removeWhere((c) => c['id'] == id || c['parent_id'] == id);
+          return http.Response(
+            jsonEncode({'status': 'Success', 'data': {'id': id}}),
+            200,
+          );
+        }
+        return http.Response('{"message":"not found"}', 404);
+      });
+
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -72,7 +137,7 @@ void main() {
       expect(find.text('Mobile Developer'), findsOneWidget);
       expect(find.text('1'), findsOneWidget);
 
-      // Edit comment locally
+      // Edit comment
       await tester.tap(find.byTooltip('Edit komentar'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -139,16 +204,24 @@ void main() {
   );
 
   testWidgets(
-    'TaskCommentSection syncs remote comments and deletes via Firebase',
+    'TaskCommentSection syncs remote comments, edits, deletes, and live profile updates via backend API',
     (tester) async {
-      FirebaseConfig.setDatabaseUrlForTesting(
-        'https://demo-default-rtdb.firebasedatabase.app',
-      );
-
-      final Map<String, dynamic> remoteProfiles = {};
-      final Map<String, dynamic> remoteComments = {
-        '-O1existing': {
+      final List<Map<String, dynamic>> remoteProfiles = [
+        {
+          'public_id': 'user-jerry',
+          'name': 'Jerry',
+          'email': 'jerry@example.com',
+          'job_role': 'UI/UX Designer',
+          'avatar_color': 0xFF1F6B45,
+          'avatar_preset': 'initials',
+          'has_custom_avatar': true,
+        },
+      ];
+      final List<Map<String, dynamic>> remoteComments = [
+        {
+          'id': 'cmt-existing',
           'task_id': 'task-123',
+          'author_id': 'user-jerry',
           'author_name': 'Jerry',
           'author_email': 'jerry@example.com',
           'author_role': 'UI/UX Designer',
@@ -157,43 +230,74 @@ void main() {
           'content': 'Komentar dari perangkat lain',
           'created_at': '2026-11-28T08:00:00Z',
         },
-      };
+      ];
 
       final requests = <http.Request>[];
-      FirebaseService.client = MockClient((request) async {
+      Network.client = MockClient((request) async {
         requests.add(request);
-        if (request.method == 'GET' && request.url.path == '/profiles.json') {
-          return http.Response(jsonEncode(remoteProfiles), 200);
+        if (request.method == 'GET' && request.url.path == '/api/v1/users/page') {
+          return http.Response(
+            jsonEncode({'status': 'Success', 'data': remoteProfiles}),
+            200,
+          );
+        }
+        if (request.method == 'GET' && request.url.path == '/api/v1/users/me') {
+          return http.Response('{"message":"use local"}', 404);
         }
         if (request.method == 'GET' &&
-            request.url.path == '/profiles/user-1.json') {
-          return http.Response('null', 200);
-        }
-        if (request.method == 'GET' &&
-            request.url.path == '/task_comments/task-123.json') {
-          return http.Response(jsonEncode(remoteComments), 200);
+            request.url.path == '/api/v1/cards/task-123/comments') {
+          return http.Response(
+            jsonEncode({'status': 'Success', 'data': remoteComments}),
+            200,
+          );
         }
         if (request.method == 'POST' &&
-            request.url.path == '/task_comments/task-123.json') {
+            request.url.path == '/api/v1/cards/task-123/comments') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
-          remoteComments['-O1newId'] = body;
-          return http.Response(jsonEncode({'name': '-O1newId'}), 200);
-        }
-        if (request.method == 'PATCH' &&
-            request.url.path == '/task_comments/task-123/-O1newId.json') {
-          final updates = jsonDecode(request.body) as Map<String, dynamic>;
-          remoteComments['-O1newId'] = {
-            ...remoteComments['-O1newId'] as Map<String, dynamic>,
-            ...updates,
+          final created = {
+            'id': 'cmt-new-id',
+            'task_id': 'task-123',
+            'author_id': 'user-1',
+            'author_name': 'JK',
+            'author_email': 'jk@example.com',
+            'author_role': 'Mobile Developer',
+            'author_color': 0xFF345BC7,
+            'author_preset': 'initials',
+            'content': body['content'],
+            'created_at': '2026-11-28T08:30:00Z',
           };
-          return http.Response(jsonEncode(remoteComments['-O1newId']), 200);
+          remoteComments.add(created);
+          return http.Response(
+            jsonEncode({'status': 'Created', 'data': created}),
+            201,
+          );
+        }
+        if (request.method == 'PUT' &&
+            request.url.path == '/api/v1/comments/cmt-new-id') {
+          final updates = jsonDecode(request.body) as Map<String, dynamic>;
+          for (var i = 0; i < remoteComments.length; i++) {
+            if (remoteComments[i]['id'] == 'cmt-new-id') {
+              remoteComments[i] = {
+                ...remoteComments[i],
+                'content': updates['content'],
+                'edited_at': '2026-11-28T08:35:00Z',
+              };
+              return http.Response(
+                jsonEncode({'status': 'Success', 'data': remoteComments[i]}),
+                200,
+              );
+            }
+          }
         }
         if (request.method == 'DELETE' &&
-            request.url.path == '/task_comments/task-123/-O1newId.json') {
-          remoteComments.remove('-O1newId');
-          return http.Response('null', 200);
+            request.url.path == '/api/v1/comments/cmt-new-id') {
+          remoteComments.removeWhere((c) => c['id'] == 'cmt-new-id');
+          return http.Response(
+            jsonEncode({'status': 'Success', 'data': {'id': 'cmt-new-id'}}),
+            200,
+          );
         }
-        return http.Response('null', 404);
+        return http.Response('{"message":"not found"}', 404);
       });
 
       await tester.pumpWidget(
@@ -210,7 +314,7 @@ void main() {
       expect(find.text('Jerry'), findsOneWidget);
       expect(find.text('1'), findsOneWidget);
 
-      // Post new comment -> sent to Firebase
+      // Post new comment -> sent to REST API
       await tester.enterText(find.byType(TextField), 'Mantap, diterima!');
       await tester.tap(find.byTooltip('Kirim Komentar'));
       await tester.pumpAndSettle();
@@ -221,12 +325,12 @@ void main() {
         requests.any(
           (r) =>
               r.method == 'POST' &&
-              r.url.path == '/task_comments/task-123.json',
+              r.url.path == '/api/v1/cards/task-123/comments',
         ),
         isTrue,
       );
 
-      // Edit own comment -> sends PATCH to Firebase
+      // Edit own comment -> sends PUT to REST API
       await tester.tap(find.byTooltip('Edit komentar'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -241,23 +345,23 @@ void main() {
       expect(
         requests.any(
           (r) =>
-              r.method == 'PATCH' &&
-              r.url.path == '/task_comments/task-123/-O1newId.json',
+              r.method == 'PUT' &&
+              r.url.path == '/api/v1/comments/cmt-new-id',
         ),
         isTrue,
       );
 
-      // Delete own comment -> deletes Firebase key preserving case (-O1newId)
+      // Delete own comment -> sends DELETE to REST API
       await tester.tap(find.byTooltip('Hapus komentar'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Mantap, diterima!'), findsNothing);
+      expect(find.text('Mantap, sudah diedit!'), findsNothing);
       expect(find.text('1'), findsOneWidget);
       expect(
         requests.any(
           (r) =>
               r.method == 'DELETE' &&
-              r.url.path == '/task_comments/task-123/-O1newId.json',
+              r.url.path == '/api/v1/comments/cmt-new-id',
         ),
         isTrue,
       );
@@ -268,8 +372,10 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Lagi ngetik draft...');
       await tester.pump();
 
-      remoteComments['-O1live'] = {
+      remoteComments.add({
+        'id': 'cmt-live',
         'task_id': 'task-123',
+        'author_id': 'user-justyn',
         'author_name': 'Justyn',
         'author_email': 'justyn@example.com',
         'author_role': 'Backend Developer',
@@ -277,9 +383,9 @@ void main() {
         'author_preset': 'initials',
         'content': 'Komentar baru masuk live!',
         'created_at': '2026-11-28T09:00:00Z',
-      };
+      });
 
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
 
       expect(find.text('Komentar baru masuk live!'), findsOneWidget);
@@ -291,16 +397,17 @@ void main() {
         'Lagi ngetik draft...',
       );
 
-      // Update Jerry's profile in Firebase -> old comment must sync to new PFP/role/name
-      remoteProfiles['user-jerry'] = {
+      // Update Jerry's profile in backend -> old comment must sync to new PFP/role/name
+      remoteProfiles[0] = {
+        'public_id': 'user-jerry',
         'name': 'Jerry Updated',
         'email': 'jerry@example.com',
-        'role': 'Lead Designer',
+        'job_role': 'Lead Designer',
         'avatar_color': 0xFF6B3FA0,
         'avatar_preset': 'developer',
         'has_custom_avatar': true,
       };
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
 
       expect(find.text('Jerry Updated'), findsOneWidget);

@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../environment_config.dart';
-import '../services/firebase_config.dart';
-import '../services/firebase_service.dart';
+import '../network.dart';
 import '../session_manager.dart';
 
 enum ProfileAvatarPreset {
@@ -84,20 +83,25 @@ class ProfileData {
   }) {
     final rawName = (json['name'] ?? '').toString().trim();
     final rawEmail = (json['email'] ?? '').toString().trim();
-    final colorValue = json['avatar_color'] is int
+    final colorValue = json['avatar_color'] is int && (json['avatar_color'] as int) != 0
         ? json['avatar_color'] as int
         : ProfileStore.avatarColors.first;
     final rawBase64 = json['avatar_base64']?.toString().trim();
     final hasPhoto = rawBase64 != null && rawBase64.isNotEmpty;
+    final hasJobRoleField = json.containsKey('job_role');
+    final rawJobRole = (json['job_role'] ?? '').toString().trim();
+    final rawLegacyRole = (json['role'] ?? '').toString().trim();
+    final resolvedRole = hasJobRoleField ? rawJobRole : rawLegacyRole;
+    final rawPreset = (json['avatar_preset'] ?? '').toString().trim();
 
     return ProfileData(
       name: rawName.isNotEmpty ? rawName : fallbackName,
       email: fallbackEmail.isNotEmpty ? fallbackEmail : rawEmail,
-      role: (json['role'] ?? '').toString(),
+      role: resolvedRole,
       phone: (json['phone'] ?? '').toString(),
       bio: (json['bio'] ?? '').toString(),
       avatarColorValue: colorValue,
-      avatarPresetId: (json['avatar_preset'] ?? 'initials').toString(),
+      avatarPresetId: rawPreset.isNotEmpty ? rawPreset : 'initials',
       avatarBase64: hasPhoto ? rawBase64 : null,
       hasCustomAvatar: json['has_custom_avatar'] == true || hasPhoto,
     );
@@ -140,6 +144,19 @@ class ProfileData {
       'avatar_color': avatarColorValue,
       'avatar_preset': avatarPresetId,
       'avatar_base64': ?avatarBase64,
+      'has_custom_avatar': hasCustomAvatar,
+    };
+  }
+
+  Map<String, dynamic> toBackendPayload() {
+    return {
+      'name': name,
+      'job_role': role,
+      'phone': phone,
+      'bio': bio,
+      'avatar_color': avatarColorValue,
+      'avatar_preset': avatarPresetId,
+      'avatar_base64': avatarBase64 ?? '',
       'has_custom_avatar': hasCustomAvatar,
     };
   }
@@ -191,24 +208,40 @@ class ProfileStore {
     return _userIdentifier(userMap);
   }
 
+  static String normalizeUserKey(String id) => id.trim().toLowerCase();
+
   static Future<({Map<String, ProfileData> byId, Map<String, ProfileData> byEmail})>
   loadProfilesIndex() async {
     final byId = <String, ProfileData>{};
     final byEmail = <String, ProfileData>{};
 
-    if (FirebaseConfig.isConfigured) {
+    final environment = await EnvironmentConfig.snapshot(includeAuth: true);
+    if ((environment.accessToken ?? '').isNotEmpty) {
       try {
-        final rawProfiles = await FirebaseService.getAllProfiles();
-        rawProfiles.forEach((key, json) {
-          final parsed = ProfileData.fromJson(json);
-          byId[FirebaseService.sanitizeKey(key)] = parsed;
-          final emailKey = parsed.email.trim().toLowerCase();
-          if (emailKey.isNotEmpty) {
-            byEmail[emailKey] = parsed;
+        final response = await Network.get(
+          '/api/v1/users/page?limit=100&page=1',
+          expectedGeneration: environment.generation,
+        );
+        final rawData = response is Map ? response['data'] : null;
+        if (rawData is List) {
+          for (final item in rawData) {
+            if (item is! Map) continue;
+            final map = Map<String, dynamic>.from(item);
+            final parsed = ProfileData.fromJson(map);
+            final id = _userIdentifier(map);
+            if (id != 'default') {
+              byId[normalizeUserKey(id)] = parsed;
+            }
+            final emailKey = parsed.email.trim().toLowerCase();
+            if (emailKey.isNotEmpty) {
+              byEmail[emailKey] = parsed;
+            }
           }
-        });
+        }
+      } on UnauthorizedException {
+        rethrow;
       } catch (_) {
-        // Fallback to local current user profile when Firebase is unreachable.
+        // Fallback to local current user profile when backend is unreachable.
       }
     }
 
@@ -216,7 +249,7 @@ class ProfileStore {
     final currentProfile = await loadProfile();
     if (currentId != 'default') {
       byId.putIfAbsent(
-        FirebaseService.sanitizeKey(currentId),
+        normalizeUserKey(currentId),
         () => currentProfile,
       );
     }
@@ -229,7 +262,7 @@ class ProfileStore {
   }
 
   static Future<ProfileData> loadProfile() async {
-    final environment = await EnvironmentConfig.snapshot();
+    final environment = await EnvironmentConfig.snapshot(includeAuth: true);
     final session = await SessionManager.getSessionForEnvironment(
       environment.environment,
     );
@@ -245,20 +278,26 @@ class ProfileStore {
     final prefs = await SharedPreferences.getInstance();
     final localKey = _storageKey(environment.environment, userMap);
 
-    if (FirebaseConfig.isConfigured && userId != 'default') {
+    if ((environment.accessToken ?? '').isNotEmpty && userId != 'default') {
       try {
-        final remoteJson = await FirebaseService.getProfile(userId);
-        if (remoteJson != null) {
+        final response = await Network.get(
+          '/api/v1/users/me',
+          expectedGeneration: environment.generation,
+        );
+        final remoteJson = response is Map ? response['data'] : null;
+        if (remoteJson is Map) {
           final remoteProfile = ProfileData.fromJson(
-            remoteJson,
+            Map<String, dynamic>.from(remoteJson),
             fallbackName: baseName,
             fallbackEmail: baseEmail,
           );
           await prefs.setString(localKey, jsonEncode(remoteProfile.toJson()));
           return remoteProfile;
         }
+      } on UnauthorizedException {
+        rethrow;
       } catch (_) {
-        // Fallback to local cached profile when Firebase is unreachable.
+        // Fallback to local cached profile when backend is unreachable.
       }
     }
 
@@ -283,7 +322,7 @@ class ProfileStore {
   }
 
   static Future<ProfileData> saveProfile(ProfileData profile) async {
-    final environment = await EnvironmentConfig.snapshot();
+    final environment = await EnvironmentConfig.snapshot(includeAuth: true);
     final session = await SessionManager.getSessionForEnvironment(
       environment.environment,
     );
@@ -292,15 +331,28 @@ class ProfileStore {
         ? Map<String, dynamic>.from(rawUser)
         : <String, dynamic>{'email': profile.email};
 
-    final prefs = await SharedPreferences.getInstance();
-    final localKey = _storageKey(environment.environment, userMap);
-    await prefs.setString(localKey, jsonEncode(profile.toJson()));
-
     final userId = _userIdentifier(userMap);
-    if (FirebaseConfig.isConfigured && userId != 'default') {
-      await FirebaseService.saveProfile(userId, profile.toJson());
+    var savedProfile = profile;
+    if ((environment.accessToken ?? '').isNotEmpty && userId != 'default') {
+      final response = await Network.put(
+        '/api/v1/users/me',
+        profile.toBackendPayload(),
+        expectedGeneration: environment.generation,
+      );
+      final remoteJson = response is Map ? response['data'] : null;
+      if (remoteJson is Map) {
+        savedProfile = ProfileData.fromJson(
+          Map<String, dynamic>.from(remoteJson),
+          fallbackName: profile.name,
+          fallbackEmail: profile.email,
+        );
+      }
     }
 
-    return profile;
+    final prefs = await SharedPreferences.getInstance();
+    final localKey = _storageKey(environment.environment, userMap);
+    await prefs.setString(localKey, jsonEncode(savedProfile.toJson()));
+
+    return savedProfile;
   }
 }
