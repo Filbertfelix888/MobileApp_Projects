@@ -15,7 +15,7 @@ typedef EnvironmentSnapshot = ({
 
 class EnvironmentConfig {
   static const String _preferenceKey = 'BACKEND_ENVIRONMENT';
-  static const String _qaUrl = 'http://43.173.10.180:3030';
+  static const String _qaUrl = 'http://10.0.2.2:3030';
   static const String _devUrl = 'http://10.0.2.2:3030';
 
   static final ValueNotifier<BackendEnvironment> selected =

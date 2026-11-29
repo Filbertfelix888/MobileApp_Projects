@@ -12,7 +12,7 @@ import 'package:my_mobile_app/environment_config.dart';
 import 'package:my_mobile_app/network.dart';
 import 'package:my_mobile_app/session_manager.dart';
 
-const _base = 'http://43.173.10.180:3030';
+const _base = 'http://10.0.2.2:3030';
 const _board = '11111111-1111-1111-1111-111111111111';
 const _column = '22222222-2222-2222-2222-222222222222';
 const _task = '33333333-3333-3333-3333-333333333333';
