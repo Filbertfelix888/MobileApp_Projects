@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../Activity/activity_feed_screen.dart';
 import '../Activity/activity_feed_service.dart';
+import '../OfflineSync/offline_banner.dart';
+import '../OfflineSync/offline_sync_bootstrap.dart';
+import '../OfflineSync/sync_center_page.dart';
 import '../Task/kanban_board.dart';
 import '../environment_config.dart';
 
@@ -30,6 +33,40 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     super.initState();
     _viewGeneration = EnvironmentConfig.generation;
     _fetchBoard();
+    // Aktifkan offline sync untuk sesi ini (setelah login baru maupun
+    // sesi ter-restore); rebuild agar banner/badge sync muncul.
+    OfflineSync.initializeIfLoggedIn().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Widget _syncSection() {
+    final controller = OfflineSync.controller;
+    if (controller == null) return const SizedBox.shrink();
+    void openCenter() {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SyncCenterPage(controller: controller),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OfflineStatusBanner(
+          controller: controller,
+          onOpenSyncCenter: openCenter,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: SyncStatusBadge(controller: controller, onTap: openCenter),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -218,6 +255,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             ),
           ),
         ),
+        _syncSection(),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: SegmentedButton<bool>(
