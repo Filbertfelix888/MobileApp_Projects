@@ -5,6 +5,7 @@ import 'System Login/register_page.dart';
 import 'Home/home_page.dart';
 import 'Profile/edit_profile_page.dart';
 import 'Project/project_detail_page.dart';
+import 'OfflineSync/offline_sync_bootstrap.dart';
 import 'app_navigation.dart';
 import 'environment_config.dart';
 import 'session_manager.dart';
@@ -14,6 +15,9 @@ import 'ui/Theme/theme_notifier.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ThemeNotifier.initialize();
+  // Offline sync untuk sesi yang ter-restore (tidak menghalangi startup;
+  // kegagalan inisialisasi hanya menonaktifkan fitur sync).
+  await OfflineSync.initializeIfLoggedIn();
   runApp(const MyApp());
 }
 
