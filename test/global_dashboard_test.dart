@@ -22,7 +22,7 @@ import 'package:my_mobile_app/ui/Theme/theme_tonggle.dart';
 import 'package:my_mobile_app/Home/navbar_page.dart';
 import 'package:my_mobile_app/ui/Theme/app_theme.dart';
 
-const _base = 'http://10.0.2.2:3030';
+const _base = 'http://43.173.10.180:3030';
 
 http.Response _json(Object body, [int status = 200]) =>
     http.Response(jsonEncode(body), status);

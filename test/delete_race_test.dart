@@ -12,7 +12,7 @@ import 'package:my_mobile_app/environment_config.dart';
 import 'package:my_mobile_app/network.dart';
 import 'package:my_mobile_app/session_manager.dart';
 
-const _base = 'http://10.0.2.2:3030/api/v1/boards';
+const _base = 'http://43.173.10.180:3030/api/v1/boards';
 const _id = '11111111-1111-1111-1111-111111111111';
 
 http.Response _list(String title, int totalPages) => http.Response(

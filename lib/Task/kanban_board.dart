@@ -227,12 +227,16 @@ class _KanbanBoardState extends State<KanbanBoard> {
       if (mounted) {
         final isFinalColumn =
             _columns.isNotEmpty && _columns.last.publicId == column.publicId;
-        await LocalNotificationService.instance.checkTomorrowDeadlines(
-          context: context,
-          tasks: unique,
-          currentColumnTitle: column.displayTitle,
-          isFinalColumn: isFinalColumn,
-        );
+        try {
+          await LocalNotificationService.instance.checkTomorrowDeadlines(
+            context: context,
+            tasks: unique,
+            currentColumnTitle: column.displayTitle,
+            isFinalColumn: isFinalColumn,
+          );
+        } catch (_) {
+          // Notifikasi bersifat tambahan; kegagalannya tidak boleh merusak kolom.
+        }
       }
     } catch (error) {
       if (!_isCurrent ||

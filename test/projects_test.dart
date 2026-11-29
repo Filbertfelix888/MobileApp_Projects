@@ -15,7 +15,7 @@ import 'package:my_mobile_app/main.dart';
 import 'package:my_mobile_app/network.dart';
 import 'package:my_mobile_app/session_manager.dart';
 
-const _base = 'http://10.0.2.2:3030/api/v1/boards';
+const _base = 'http://43.173.10.180:3030/api/v1/boards';
 const _id = '11111111-1111-1111-1111-111111111111';
 
 http.Response _list(
@@ -485,6 +485,18 @@ void main() {
     await tester.tap(find.text('Hapus'));
     await tester.pumpAndSettle();
     expect(find.text('Failed to delete board'), findsOneWidget);
+  });
+
+  testWidgets('offline shows a friendly message instead of the raw exception', (
+    tester,
+  ) async {
+    await pumpHome(tester, (_) async {
+      throw http.ClientException(
+        'SocketException: Network is unreachable (OS Error, errno = 101)',
+      );
+    });
+    expect(find.textContaining('Tidak dapat terhubung ke server'), findsOneWidget);
+    expect(find.textContaining('SocketException'), findsNothing);
   });
 
   testWidgets('project delete explains that child tasks are removed', (

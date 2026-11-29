@@ -27,6 +27,18 @@ class OfflineSync {
   static SyncController? get controller => _controller;
   static bool get isInitialized => _controller != null;
 
+  /// Login BE mengembalikan `data.user.public_id` / `data.user.name`
+  /// (bukan di level atas sesi).
+  static String? userIdOf(Map<String, dynamic>? session) {
+    final user = session?['user'];
+    return user is Map ? user['public_id']?.toString() : null;
+  }
+
+  static String? userNameOf(Map<String, dynamic>? session) {
+    final user = session?['user'];
+    return user is Map ? user['name']?.toString() : null;
+  }
+
   /// Inisialisasi sync bila ada sesi login yang tersimpan. Dipanggil dari
   /// main() (sesi lama yang ter-restore) dan dari halaman project
   /// (setelah login baru).
@@ -39,7 +51,7 @@ class OfflineSync {
   static Future<void> _initialize() async {
     try {
       final session = await SessionManager.getSession();
-      final userId = session?['public_id']?.toString();
+      final userId = userIdOf(session);
       if (userId == null || userId.isEmpty) return;
       if (_controller != null && _initializedUserId == userId) return;
 
@@ -62,7 +74,7 @@ class OfflineSync {
         authTokenProvider: () => SessionManager.getToken(),
         currentUserIdProvider: () async {
           final s = await SessionManager.getSession();
-          return s?['public_id']?.toString();
+          return userIdOf(s);
         },
       );
       final controller = SyncController(
@@ -115,12 +127,9 @@ class OfflineSync {
           .checkBackendReachability();
       if (reachable) return false;
       final session = await SessionManager.getSession();
-      final userId = session?['public_id']?.toString();
+      final userId = userIdOf(session);
       if (userId == null || userId.isEmpty) return false;
-      final actorName =
-          session?['name']?.toString() ??
-          session?['username']?.toString() ??
-          'Kamu';
+      final actorName = userNameOf(session) ?? 'Kamu';
       await controller.repository.createProject(
         accountUserId: userId,
         actorName: actorName,
@@ -144,7 +153,7 @@ class OfflineSync {
       final controller = _controller;
       if (controller == null) return const [];
       final session = await SessionManager.getSession();
-      final userId = session?['public_id']?.toString();
+      final userId = userIdOf(session);
       if (userId == null || userId.isEmpty) return const [];
       final projects = await controller.repository.getProjects(
         accountUserId: userId,

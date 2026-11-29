@@ -29,7 +29,8 @@ class LocalDatabase {
       version: _schemaVersion,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
-        await db.execute('PRAGMA journal_mode = WAL');
+        // PRAGMA yang mengembalikan baris harus lewat rawQuery di Android.
+        await db.rawQuery('PRAGMA journal_mode = WAL');
       },
       onCreate: (db, version) => createSchema(db),
     );
