@@ -6,6 +6,7 @@ import '../Dashboard/dashboard_service.dart';
 import '../Dashboard/global_workload_view.dart';
 import '../environment_config.dart';
 import '../OfflineSync/offline_sync_bootstrap.dart';
+import '../OfflineSync/sync_engine.dart' show SyncRunSummary;
 import '../OfflineSync/sync_models.dart';
 import 'navbar_page.dart';
 import '../network.dart';
@@ -36,19 +37,33 @@ class _HomePageState extends State<HomePage> {
 
   final TextEditingController _searchController = TextEditingController();
   Timer? _debounce;
+  StreamSubscription<SyncRunSummary>? _syncSub;
 
   @override
   void initState() {
     super.initState();
     _viewGeneration = EnvironmentConfig.generation;
     _fetchBoardsData();
+    _listenForSyncCompleted();
   }
 
   @override
   void dispose() {
+    _syncSub?.cancel();
     _searchController.dispose();
     _debounce?.cancel();
     super.dispose();
+  }
+
+  // Segarkan daftar saat sync menerapkan perubahan, supaya "Menunggu sinkron"
+  // hilang dan proyek yang baru tersinkron tampil tanpa aksi manual.
+  Future<void> _listenForSyncCompleted() async {
+    await OfflineSync.initializeIfLoggedIn();
+    final controller = OfflineSync.controller;
+    if (!mounted || controller == null) return;
+    _syncSub = controller.syncEngine.onSyncCompleted.listen((summary) {
+      if (mounted && summary.applied > 0) _fetchBoardsData();
+    });
   }
 
   // Proyek yang dibuat saat offline (belum ada di server) ditampilkan
