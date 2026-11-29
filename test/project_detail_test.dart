@@ -13,7 +13,7 @@ import 'package:my_mobile_app/network.dart';
 import 'package:my_mobile_app/session_manager.dart';
 
 const _id = '11111111-1111-1111-1111-111111111111';
-const _url = 'http://43.173.10.180:3030/api/v1/boards/$_id';
+const _url = 'http://10.0.2.2:3030/api/v1/boards/$_id';
 
 http.Response _board() => http.Response(
   jsonEncode({
