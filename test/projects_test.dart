@@ -487,6 +487,18 @@ void main() {
     expect(find.text('Failed to delete board'), findsOneWidget);
   });
 
+  testWidgets('offline shows a friendly message instead of the raw exception', (
+    tester,
+  ) async {
+    await pumpHome(tester, (_) async {
+      throw http.ClientException(
+        'SocketException: Network is unreachable (OS Error, errno = 101)',
+      );
+    });
+    expect(find.textContaining('Tidak dapat terhubung ke server'), findsOneWidget);
+    expect(find.textContaining('SocketException'), findsNothing);
+  });
+
   testWidgets('project delete explains that child tasks are removed', (
     tester,
   ) async {

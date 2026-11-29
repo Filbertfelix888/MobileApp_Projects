@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../Dashboard/dashboard_service.dart';
 import '../Dashboard/global_workload_view.dart';
@@ -257,6 +258,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   String _errorMessage(Object error) {
+    if (error is http.ClientException || error is TimeoutException) {
+      return 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda, '
+          'lalu coba lagi.';
+    }
     if (error is NetworkHttpException) return error.message;
     if (error is FormatException) return error.message;
     if (error is StateError) return error.message;
