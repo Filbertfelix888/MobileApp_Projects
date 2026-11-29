@@ -94,7 +94,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('BACKEND_ENVIRONMENT'), 'qa');
       expect(EnvironmentConfig.selected.value, BackendEnvironment.qa);
-      expect(EnvironmentConfig.baseUrl, 'http://10.0.2.2:3030');
+      expect(EnvironmentConfig.baseUrl, 'http://43.173.10.180:3030');
       expect(prefs.getString(SessionManager.sessionKey), isNull);
       expect(prefs.getString('unrelated'), 'keep');
     },
@@ -113,7 +113,7 @@ void main() {
 
       final prefs = await SharedPreferences.getInstance();
       expect(EnvironmentConfig.selected.value, BackendEnvironment.qa);
-      expect(EnvironmentConfig.baseUrl, 'http://10.0.2.2:3030');
+      expect(EnvironmentConfig.baseUrl, 'http://43.173.10.180:3030');
       expect(prefs.getString('BACKEND_ENVIRONMENT'), 'qa');
       expect(prefs.getString(SessionManager.sessionKey), isNull);
       expect(prefs.getString('SESSION_ENVIRONMENT'), isNull);
@@ -244,8 +244,8 @@ void main() {
     await Network.get('/v1/boards');
 
     expect(requests.map((request) => request.url.toString()), [
-      'http://10.0.2.2:3030/v1/boards',
-      'http://10.0.2.2:3030/v1/boards',
+      'http://43.173.10.180:3030/v1/boards',
+      'http://43.173.10.180:3030/v1/boards',
       'http://10.0.2.2:3030/v1/boards',
       'http://10.0.2.2:3030/v1/boards',
     ]);
@@ -308,7 +308,7 @@ void main() {
       );
 
       final prefs = await SharedPreferences.getInstance();
-      expect(requestUrl.toString(), 'http://10.0.2.2:3030/v1/auth/login');
+      expect(requestUrl.toString(), 'http://43.173.10.180:3030/v1/auth/login');
       expect(saved, isFalse);
       expect(prefs.getString(SessionManager.sessionKey), isNull);
     },
