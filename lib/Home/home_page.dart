@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../Dashboard/dashboard_service.dart';
 import '../Dashboard/global_workload_view.dart';
 import '../environment_config.dart';
+import '../OfflineSync/offline_sync_bootstrap.dart';
+import '../OfflineSync/sync_models.dart';
 import 'navbar_page.dart';
 import '../network.dart';
 import '../Modal/modal_add_new_project.dart';
@@ -19,6 +21,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   bool _isLoading = false;
   List<dynamic> _boardsData = [];
+  List<LocalProject> _pendingProjects = const [];
   int _totalPages = 1;
   int _currentPage = 1;
   int _requestId = 0;
@@ -48,8 +51,64 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  // Proyek yang dibuat saat offline (belum ada di server) ditampilkan
+  // di seksi "Menunggu sinkron" sampai tersinkron.
+  Future<void> _loadPendingProjects() async {
+    final pending = await OfflineSync.pendingProjects();
+    if (mounted) {
+      setState(() => _pendingProjects = pending);
+    }
+  }
+
+  // Seksi proyek offline yang menunggu sinkron ke server.
+  Widget _pendingProjectsSection(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+        color: theme.colorScheme.surface,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.cloud_off_outlined,
+                size: 18,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Text('Menunggu sinkron', style: theme.textTheme.titleSmall),
+            ],
+          ),
+          const SizedBox(height: 4),
+          for (final project in _pendingProjects)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(child: Text(project.title)),
+                  Text(
+                    'Tersimpan offline',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   // Fetching data boards dari backend Golang
   Future<void> _fetchBoardsData() async {
+    unawaited(_loadPendingProjects());
     final requestId = ++_requestId;
     final search = _searchController.text;
     final page = _currentPage;
@@ -411,6 +470,10 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                   const SizedBox(height: 20),
+                  if (_pendingProjects.isNotEmpty) ...[
+                    _pendingProjectsSection(context),
+                    const SizedBox(height: 20),
+                  ],
                   Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
