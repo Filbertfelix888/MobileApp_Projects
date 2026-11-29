@@ -8,8 +8,7 @@ import 'package:my_mobile_app/Home/navbar_page.dart';
 import 'package:my_mobile_app/Profile/edit_profile_page.dart';
 import 'package:my_mobile_app/Profile/profile_store.dart';
 import 'package:my_mobile_app/environment_config.dart';
-import 'package:my_mobile_app/services/firebase_config.dart';
-import 'package:my_mobile_app/services/firebase_service.dart';
+import 'package:my_mobile_app/network.dart';
 import 'package:my_mobile_app/session_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,18 +28,50 @@ void main() {
     });
     EnvironmentConfig.resetForTesting();
     SessionManager.resetForTesting();
-    FirebaseConfig.setDatabaseUrlForTesting('');
-    FirebaseService.client = null;
+    Network.client = MockClient((request) async {
+      return http.Response('{"message":"not mocked"}', 404);
+    });
   });
 
   tearDown(() {
-    FirebaseConfig.resetForTesting();
-    FirebaseService.client = null;
+    Network.client = http.Client();
   });
 
-  testWidgets('EditProfilePage validates, saves role/avatar/bio locally', (
+  testWidgets('EditProfilePage validates and saves role/avatar/bio via API', (
     tester,
   ) async {
+    Map<String, dynamic> serverProfile = {
+      'public_id': 'user-1',
+      'name': 'JK',
+      'email': 'jk@example.com',
+      'role': 'user',
+      'job_role': '',
+      'phone': '',
+      'bio': '',
+      'avatar_color': 0xFF345BC7,
+      'avatar_preset': 'initials',
+      'avatar_base64': '',
+      'has_custom_avatar': false,
+    };
+
+    Network.client = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/api/v1/users/me') {
+        return http.Response(
+          jsonEncode({'status': 'Success', 'data': serverProfile}),
+          200,
+        );
+      }
+      if (request.method == 'PUT' && request.url.path == '/api/v1/users/me') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        serverProfile = {...serverProfile, ...body};
+        return http.Response(
+          jsonEncode({'status': 'Success', 'data': serverProfile}),
+          200,
+        );
+      }
+      return http.Response('{"message":"not found"}', 404);
+    });
+
     await tester.pumpWidget(const MaterialApp(home: EditProfilePage()));
     await tester.pumpAndSettle();
 
@@ -91,34 +122,37 @@ void main() {
     expect(saved.hasCustomAvatar, isTrue);
   });
 
-  test('ProfileStore syncs profile and photo with Firebase when configured', () async {
-    FirebaseConfig.setDatabaseUrlForTesting(
-      'https://demo-default-rtdb.firebasedatabase.app',
-    );
-
+  test('ProfileStore syncs profile and photo with backend API', () async {
     final Map<String, dynamic> remoteStorage = {};
     final requests = <http.Request>[];
-    FirebaseService.client = MockClient((request) async {
+    Network.client = MockClient((request) async {
       requests.add(request);
-      if (request.method == 'PUT' &&
-          request.url.path == '/profiles/user-1.json') {
-        remoteStorage['user-1'] = jsonDecode(request.body);
-        return http.Response(request.body, 200);
-      }
-      if (request.method == 'GET' &&
-          request.url.path == '/profiles/user-1.json') {
+      if (request.method == 'PUT' && request.url.path == '/api/v1/users/me') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        remoteStorage['user-1'] = {
+          'public_id': 'user-1',
+          'email': 'jk@example.com',
+          'role': 'user',
+          ...body,
+        };
         return http.Response(
-          jsonEncode(remoteStorage['user-1']),
+          jsonEncode({'status': 'Success', 'data': remoteStorage['user-1']}),
           200,
         );
       }
-      return http.Response('null', 404);
+      if (request.method == 'GET' && request.url.path == '/api/v1/users/me') {
+        return http.Response(
+          jsonEncode({'status': 'Success', 'data': remoteStorage['user-1']}),
+          200,
+        );
+      }
+      return http.Response('{"message":"not found"}', 404);
     });
 
     final tinyPngBase64 = base64Encode([137, 80, 78, 71, 13, 10, 26, 10]);
     await ProfileStore.saveProfile(
       ProfileData(
-        name: 'JK Firebase',
+        name: 'JK Backend',
         email: 'jk@example.com',
         role: 'Mobile Developer',
         avatarBase64: tinyPngBase64,
@@ -128,17 +162,20 @@ void main() {
 
     expect(
       requests.any(
-        (r) => r.method == 'PUT' && r.url.path == '/profiles/user-1.json',
+        (r) =>
+            r.method == 'PUT' &&
+            r.url.path == '/api/v1/users/me' &&
+            r.headers['Authorization'] == 'Bearer test-token',
       ),
       isTrue,
     );
 
-    // Clear local cache to verify loadProfile pulls from Firebase
+    // Clear local cache to verify loadProfile pulls from backend API
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('USER_PROFILE_qa_user-1');
 
     final loaded = await ProfileStore.loadProfile();
-    expect(loaded.name, 'JK Firebase');
+    expect(loaded.name, 'JK Backend');
     expect(loaded.role, 'Mobile Developer');
     expect(loaded.avatarBase64, tinyPngBase64);
   });

@@ -4,8 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Profile/profile_store.dart';
 import '../environment_config.dart';
-import '../services/firebase_config.dart';
-import '../services/firebase_service.dart';
+import '../network.dart';
 
 class TaskComment {
   const TaskComment({
@@ -130,8 +129,8 @@ class TaskComment {
   }
 }
 
-/// Persists task comments and discussion threads locally and syncs to
-/// Firebase Realtime Database when configured.
+/// Persists task comments and discussion threads locally and syncs with the
+/// backend REST API when authenticated.
 class TaskCommentStore {
   static const String _storagePrefix = 'TASK_COMMENTS_';
 
@@ -143,18 +142,31 @@ class TaskCommentStore {
   static Future<List<TaskComment>> getComments(String taskId) async {
     if (taskId.isEmpty) return const [];
 
-    if (FirebaseConfig.isConfigured) {
+    final environment = await EnvironmentConfig.snapshot(includeAuth: true);
+    if ((environment.accessToken ?? '').isNotEmpty) {
       try {
-        final remoteMaps = await FirebaseService.getTaskComments(taskId);
-        final remoteComments = remoteMaps
-            .map(
-              (item) => TaskComment.fromJson(item, fallbackTaskId: taskId),
-            )
-            .toList();
-        await _saveLocalComments(taskId, remoteComments);
-        return remoteComments;
+        final response = await Network.get(
+          '/api/v1/cards/${Uri.encodeComponent(taskId)}/comments',
+          expectedGeneration: environment.generation,
+        );
+        final rawData = response is Map ? response['data'] : null;
+        if (rawData is List) {
+          final remoteComments = rawData
+              .whereType<Map>()
+              .map(
+                (item) => TaskComment.fromJson(
+                  Map<String, dynamic>.from(item),
+                  fallbackTaskId: taskId,
+                ),
+              )
+              .toList();
+          await _saveLocalComments(taskId, remoteComments);
+          return remoteComments;
+        }
+      } on UnauthorizedException {
+        rethrow;
       } catch (_) {
-        // Fallback to cached local comments when offline.
+        // Fallback to cached local comments when backend is unreachable.
       }
     }
 
@@ -169,6 +181,7 @@ class TaskCommentStore {
   }) async {
     final profile = await ProfileStore.loadProfile();
     final authorId = await ProfileStore.currentUserId();
+    final trimmedContent = content.trim();
     var comment = TaskComment(
       id: 'cmt-${DateTime.now().microsecondsSinceEpoch}',
       taskId: taskId,
@@ -179,19 +192,30 @@ class TaskCommentStore {
       authorColorValue: profile.avatarColorValue,
       authorPresetId: profile.avatarPresetId,
       authorAvatarBase64: profile.avatarBase64,
-      content: content.trim(),
+      content: trimmedContent,
       parentId: parentId,
       replyToAuthor: replyToAuthor,
       createdAt: DateTime.now(),
     );
 
-    if (FirebaseConfig.isConfigured) {
-      final remoteId = await FirebaseService.addTaskComment(
-        taskId,
-        comment.toJson(),
+    final environment = await EnvironmentConfig.snapshot(includeAuth: true);
+    if ((environment.accessToken ?? '').isNotEmpty) {
+      final response = await Network.post(
+        '/api/v1/cards/${Uri.encodeComponent(taskId)}/comments',
+        {
+          'content': trimmedContent,
+          if (parentId != null && parentId.isNotEmpty) 'parent_id': parentId,
+          if (replyToAuthor != null && replyToAuthor.isNotEmpty)
+            'reply_to_author': replyToAuthor,
+        },
+        expectedGeneration: environment.generation,
       );
-      if (remoteId != null && remoteId.isNotEmpty) {
-        comment = comment.copyWith(id: remoteId);
+      final rawData = response is Map ? response['data'] : null;
+      if (rawData is Map) {
+        comment = TaskComment.fromJson(
+          Map<String, dynamic>.from(rawData),
+          fallbackTaskId: taskId,
+        );
       }
     }
 
@@ -208,22 +232,34 @@ class TaskCommentStore {
   }) async {
     final trimmed = newContent.trim();
     final editedAt = DateTime.now();
+    TaskComment? remoteUpdated;
 
-    if (FirebaseConfig.isConfigured) {
-      await FirebaseService.updateTaskComment(taskId, commentId, {
-        'content': trimmed,
-        'edited_at': editedAt.toIso8601String(),
-      });
+    final environment = await EnvironmentConfig.snapshot(includeAuth: true);
+    if ((environment.accessToken ?? '').isNotEmpty) {
+      final response = await Network.put(
+        '/api/v1/comments/${Uri.encodeComponent(commentId)}',
+        {'content': trimmed},
+        expectedGeneration: environment.generation,
+      );
+      final rawData = response is Map ? response['data'] : null;
+      if (rawData is Map) {
+        remoteUpdated = TaskComment.fromJson(
+          Map<String, dynamic>.from(rawData),
+          fallbackTaskId: taskId,
+        );
+      }
     }
 
     final existing = List<TaskComment>.from(await _loadLocalComments(taskId));
-    TaskComment? updatedComment;
+    TaskComment? updatedComment = remoteUpdated;
     for (var i = 0; i < existing.length; i++) {
       if (existing[i].id == commentId) {
-        updatedComment = existing[i].copyWith(
-          content: trimmed,
-          editedAt: editedAt,
-        );
+        updatedComment =
+            remoteUpdated ??
+            existing[i].copyWith(
+              content: trimmed,
+              editedAt: editedAt,
+            );
         existing[i] = updatedComment;
         break;
       }
@@ -245,17 +281,19 @@ class TaskCommentStore {
     required String taskId,
     required String commentId,
   }) async {
+    final environment = await EnvironmentConfig.snapshot(includeAuth: true);
+    if ((environment.accessToken ?? '').isNotEmpty) {
+      await Network.delete(
+        '/api/v1/comments/${Uri.encodeComponent(commentId)}',
+        expectedGeneration: environment.generation,
+      );
+    }
+
     final existing = List<TaskComment>.from(await _loadLocalComments(taskId));
     final idsToDelete = <String>{commentId};
     for (final comment in existing) {
       if (comment.parentId == commentId) {
         idsToDelete.add(comment.id);
-      }
-    }
-
-    if (FirebaseConfig.isConfigured) {
-      for (final id in idsToDelete) {
-        await FirebaseService.deleteTaskComment(taskId, id);
       }
     }
 

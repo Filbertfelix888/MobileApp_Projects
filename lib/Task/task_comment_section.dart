@@ -4,8 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../Profile/profile_store.dart';
-import '../services/firebase_config.dart';
-import '../services/firebase_service.dart';
 import 'task_comment_store.dart';
 
 class TaskCommentSection extends StatefulWidget {
@@ -38,7 +36,7 @@ class _TaskCommentSectionState extends State<TaskCommentSection> {
   String _currentUserEmail = '';
   Timer? _autoRefreshTimer;
 
-  static const Duration _autoRefreshInterval = Duration(seconds: 3);
+  static const Duration _autoRefreshInterval = Duration(seconds: 2);
 
   @override
   void initState() {
@@ -58,7 +56,7 @@ class _TaskCommentSectionState extends State<TaskCommentSection> {
 
   void _startAutoRefresh() {
     _autoRefreshTimer?.cancel();
-    if (!FirebaseConfig.isConfigured) return;
+    if (widget.readOnly) return;
     _autoRefreshTimer = Timer.periodic(_autoRefreshInterval, (_) {
       _silentRefresh();
     });
@@ -102,7 +100,7 @@ class _TaskCommentSectionState extends State<TaskCommentSection> {
         _loading ||
         _submitting ||
         _silentSyncing ||
-        !FirebaseConfig.isConfigured) {
+        widget.readOnly) {
       return;
     }
     _silentSyncing = true;
@@ -295,7 +293,7 @@ class _TaskCommentSectionState extends State<TaskCommentSection> {
 
   ProfileData? _resolveLiveProfile(TaskComment comment) {
     if (comment.authorId.isNotEmpty) {
-      final byId = _profilesById[FirebaseService.sanitizeKey(comment.authorId)];
+      final byId = _profilesById[ProfileStore.normalizeUserKey(comment.authorId)];
       if (byId != null) return byId;
     }
     final emailKey = comment.authorEmail.trim().toLowerCase();
@@ -576,12 +574,11 @@ class _TaskCommentSectionState extends State<TaskCommentSection> {
                   ],
                 ),
               ),
-              if (FirebaseConfig.isConfigured)
-                IconButton(
-                  tooltip: 'Muat ulang komentar',
-                  onPressed: _loading ? null : _loadComments,
-                  icon: const Icon(Icons.refresh, size: 18),
-                ),
+              IconButton(
+                tooltip: 'Muat ulang komentar',
+                onPressed: _loading ? null : _loadComments,
+                icon: const Icon(Icons.refresh, size: 18),
+              ),
             ],
           ),
         ),

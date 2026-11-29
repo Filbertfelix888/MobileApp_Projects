@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../OfflineSync/offline_sync_bootstrap.dart';
 import '../network.dart';
 
 class ModalAddNewProject extends StatefulWidget {
@@ -77,7 +78,31 @@ class _ModalAddNewProjectState extends State<ModalAddNewProject> {
         widget.onSuccess(); // Refresh data di home_page
       }
     } catch (error) {
-      if (error is! UnauthorizedException && mounted) {
+      // Bila gagal karena backend tidak terjangkau (offline), proyek
+      // disimpan lokal lewat fitur Offline Sync dan disinkronkan nanti —
+      // bukan ditolak dengan pesan error mentah.
+      var savedOffline = false;
+      if (error is! UnauthorizedException) {
+        savedOffline = await OfflineSync.saveProjectOfflineIfUnreachable(
+          title: _titleController.text,
+          description: _descriptionController.text,
+          dueDate: _selectedDate,
+        );
+      }
+      if (savedOffline) {
+        if (mounted) {
+          Navigator.pop(context); // Tutup modal
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Kamu sedang offline — proyek disimpan di perangkat dan '
+                'akan tersinkron saat kembali online',
+              ),
+            ),
+          );
+          widget.onSuccess(); // Refresh data di home_page
+        }
+      } else if (error is! UnauthorizedException && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(error.toString().replaceAll('Exception: ', '')),

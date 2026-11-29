@@ -7,6 +7,7 @@ import 'connectivity_service.dart';
 import 'local_database.dart';
 import 'offline_project_repository.dart';
 import 'sync_controller.dart';
+import 'sync_models.dart';
 import 'sync_engine.dart';
 import 'sync_queue_service.dart';
 
@@ -93,6 +94,67 @@ class OfflineSync {
     final created = const Uuid().v4();
     await prefs.setString(key, created);
     return created;
+  }
+
+  /// Jembatan untuk form "Buat proyek baru" yang sudah ada: bila
+  /// pembuatan proyek lewat API gagal KARENA backend tidak terjangkau
+  /// (offline), proyek disimpan lokal lewat antrean sync dan `true`
+  /// dikembalikan. Bila backend terjangkau (berarti error-nya memang
+  /// dari server) atau fitur sync tidak aktif, `false` dikembalikan
+  /// supaya pemanggil menampilkan error aslinya.
+  static Future<bool> saveProjectOfflineIfUnreachable({
+    required String title,
+    required String description,
+    DateTime? dueDate,
+  }) async {
+    try {
+      await initializeIfLoggedIn();
+      final controller = _controller;
+      if (controller == null) return false;
+      final reachable = await controller.connectivityService
+          .checkBackendReachability();
+      if (reachable) return false;
+      final session = await SessionManager.getSession();
+      final userId = session?['public_id']?.toString();
+      if (userId == null || userId.isEmpty) return false;
+      final actorName =
+          session?['name']?.toString() ??
+          session?['username']?.toString() ??
+          'Kamu';
+      await controller.repository.createProject(
+        accountUserId: userId,
+        actorName: actorName,
+        title: title,
+        description: description,
+        dueDate: dueDate,
+      );
+      await controller.refreshState();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Proyek lokal yang belum punya padanan di server (dibuat saat
+  /// offline, menunggu sinkron) — untuk ditampilkan di daftar proyek
+  /// dengan penanda khusus. Daftar kosong bila sync tidak aktif.
+  static Future<List<LocalProject>> pendingProjects() async {
+    try {
+      await initializeIfLoggedIn();
+      final controller = _controller;
+      if (controller == null) return const [];
+      final session = await SessionManager.getSession();
+      final userId = session?['public_id']?.toString();
+      if (userId == null || userId.isEmpty) return const [];
+      final projects = await controller.repository.getProjects(
+        accountUserId: userId,
+      );
+      return projects
+          .where((p) => p.serverId == null && p.syncStatus != SyncStatus.synced)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Dipakai test untuk mereset state statis.
