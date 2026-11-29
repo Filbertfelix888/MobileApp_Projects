@@ -73,10 +73,15 @@ class SyncEngine with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     await connectivityService.initialize();
 
-    _connSub = connectivityService.statusStream.listen((status) {
-      if (status == ConnectionStateStatus.online) {
+    // Pakai status dasar (isOnline), bukan nilai event: setSyncing() juga
+    // memancarkan `online` setelah sync selesai dan akan memicu loop.
+    var wasOnline = connectivityService.isOnline;
+    _connSub = connectivityService.statusStream.listen((_) {
+      final nowOnline = connectivityService.isOnline;
+      if (nowOnline && !wasOnline) {
         triggerSync(reason: 'connectivity_restored');
       }
+      wasOnline = nowOnline;
     });
 
     if (connectivityService.isOnline) {
